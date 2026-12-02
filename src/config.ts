@@ -1,4 +1,4 @@
-// 80 belongs to the agent endpoint (AGENT-0), so module pages default to 8080.
+// 80 belongs to the doer endpoint (AGENT-0), so module pages default to 8080.
 export const DEFAULT_PORT = 8080;
 export const PORT_ENV = 'YENA_WEB_PORT';
 // Inside the container; compose publishes the port on the host's 127.0.0.1 only.

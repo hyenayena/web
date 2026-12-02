@@ -3,7 +3,7 @@ import type {Logger} from '../../../src/api.js';
 import {encodeBody, finalHeaders, invokeRoute, resolveRequest} from './dispatch.js';
 import {originFor} from './config.js';
 import {authOf, setWebStatus, upgradeFor, webStatus} from './registry.js';
-import {cookieOf, safeNext, sessionCookie, SIGN_IN_PAGE} from './auth.js';
+import {cookieOf, safeNext, sameOrigin, sessionCookie, SIGN_IN_PAGE} from './auth.js';
 import type {Duplex} from 'node:stream';
 import type {WebResponse, WebStatus} from './types.js';
 
@@ -83,7 +83,12 @@ export function createServerControl(options: ServerOptions): ServerControl {
 			}
 			return false;
 		}
-		if (auth?.valid(cookieOf(req.headers.cookie))) return true;
+		if (auth?.valid(cookieOf(req.headers.cookie))) {
+			if (sameOrigin(req.method, req.headers)) return true;
+			log.info('web cross-origin request refused', {method: req.method});
+			await reject(req, res, {status: 403, body: 'Forbidden: this request did not come from a yena page'});
+			return false;
+		}
 		await reject(req, res, {status: 401, type: 'text/html; charset=utf-8', body: SIGN_IN_PAGE});
 		return false;
 	};

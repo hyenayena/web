@@ -29,7 +29,7 @@ const until = async (cond: () => boolean, ms = 3000): Promise<void> => {
 
 function call(port: number, opts: {method?: string; path: string; body?: string; headers?: Record<string, string>}): Promise<{status: number; body: string; headers: http.IncomingHttpHeaders}> {
 	return new Promise((resolve, reject) => {
-		const req = http.request({host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path, headers: {Cookie: cookie, ...opts.headers}, agent: false}, res => {
+		const req = http.request({host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path, headers: {Cookie: cookie, Origin: `http://127.0.0.1:${port}`, ...opts.headers}, agent: false}, res => {
 			const chunks: Buffer[] = [];
 			res.on('data', c => chunks.push(c));
 			res.on('end', () => resolve({status: res.statusCode!, body: Buffer.concat(chunks).toString(), headers: res.headers}));
@@ -91,7 +91,7 @@ test('a body over the cap is 413 by content-length and when chunked', async () =
 	const big = 'x'.repeat(500);
 	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: big})).status, 413);
 	const chunked = await new Promise<number>((resolve, reject) => {
-		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/echo', agent: false, headers: {'Transfer-Encoding': 'chunked', Cookie: cookie}}, res => {
+		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/echo', agent: false, headers: {'Transfer-Encoding': 'chunked', Cookie: cookie, Origin: `http://127.0.0.1:${port}`}}, res => {
 			res.resume();
 			resolve(res.statusCode!);
 		});
@@ -132,7 +132,7 @@ test('a chunked body over the route cap is 413 and the handler is never called',
 	registerRoute({module: 'demo', endpoint: 'small', methods: ['POST'], maxBodyBytes: 10, handle: () => (called++, {status: 200})});
 	const port = await startOn();
 	const status = await new Promise<number>((resolve, reject) => {
-		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/small', agent: false, headers: {'Transfer-Encoding': 'chunked', Cookie: cookie}}, res => {
+		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/small', agent: false, headers: {'Transfer-Encoding': 'chunked', Cookie: cookie, Origin: `http://127.0.0.1:${port}`}}, res => {
 			res.resume();
 			resolve(res.statusCode!);
 		});
@@ -205,4 +205,13 @@ test('an upgrade goes to its registered handler without the page sign-in; others
 	assert.match(await raw('/doer'), /^HTTP\/1.1 418/);
 	assert.equal(seen, '/doer');
 	assert.match(await raw('/nope'), /^HTTP\/1.1 404/);
+});
+
+test('a POST from another origin is refused even with the cookie (another local port is the same site)', async () => {
+	const port = await startOn();
+	await until(() => webStatus().state === 'running');
+	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: 'x'})).status, 200);
+	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: 'x', headers: {Origin: 'http://127.0.0.1:3000'}})).status, 403);
+	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: 'x', headers: {Origin: 'http://evil.example'}})).status, 403);
+	assert.equal((await call(port, {path: '/demo/echo', headers: {Origin: 'http://127.0.0.1:3000'}})).status, 200, 'GET has no side effects');
 });

@@ -45,8 +45,8 @@ export class WebAuth {
 		if (!this.#file) return;
 		try {
 			mkdirSync(path.dirname(this.#file), {recursive: true, mode: 0o700});
-			const tmp = `${this.#file}.${process.pid}.tmp`;
-			writeFileSync(tmp, JSON.stringify({v: 1, sessions: Object.fromEntries(this.#sessions)}), {mode: 0o600});
+			const tmp = `${this.#file}.${randomBytes(6).toString('hex')}.tmp`;
+			writeFileSync(tmp, JSON.stringify({v: 1, sessions: Object.fromEntries(this.#sessions)}), {mode: 0o600, flag: 'wx'});
 			renameSync(tmp, this.#file);
 		} catch {
 			// Sessions stay valid in memory; they are lost on the next restart.
@@ -115,8 +115,25 @@ export function cookieOf(header: string | undefined): string | undefined {
 
 export const sessionCookie = (session: string): string => `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`;
 
-/** Only a same-site path is a valid place to go after signing in. */
-export const safeNext = (next: string | undefined): string => (next && next.startsWith('/') && !next.startsWith('//') && !/[\\\r\n]/.test(next) && next.length <= 512 ? next : '/');
+/**
+ * Only a plain path on this server is a valid place to go after signing in. Browsers drop tabs and newlines from a
+ * URL, so "/<tab>/evil.example" would become "//evil.example": any control character, space or backslash is refused.
+ */
+export const safeNext = (next: string | undefined): string =>
+	next !== undefined && /^\/(?!\/)[\x21-\x7e]{0,511}$/.test(next) && !next.includes('\\') ? next : '/';
+
+/**
+ * Cookies are not split by port, so a page from another local server (http://127.0.0.1:3000) counts as the same site
+ * and SameSite=Strict lets it send yena's cookie. A request that changes something must come from yena's own origin.
+ */
+export function sameOrigin(method: string | undefined, headers: Readonly<Record<string, string | string[] | undefined>>): boolean {
+	if (method === 'GET' || method === 'HEAD') return true;
+	const origin = headers['origin'];
+	const host = headers['host'];
+	if (typeof host !== 'string' || host === '') return false;
+	if (typeof origin === 'string') return origin === `http://${host}` || origin === `https://${host}`;
+	return headers['sec-fetch-site'] === 'same-origin';
+}
 
 export const SIGN_IN_PAGE = `<!doctype html><meta charset="utf-8"><title>yena</title><body style="font-family:system-ui;max-width:36em;margin:4em auto;padding:0 1em">
 <h1>Sign in to yena's pages</h1><p>This page needs a sign-in. In yena, run <code>web link</code> and open the link it prints (it works once, for 5 minutes).</p></body>`;

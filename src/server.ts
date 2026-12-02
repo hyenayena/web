@@ -2,7 +2,9 @@ import {createServer as nodeCreateServer, type IncomingMessage, type Server, typ
 import type {Logger} from '../../../src/api.js';
 import {encodeBody, finalHeaders, invokeRoute, resolveRequest} from './dispatch.js';
 import {originFor} from './config.js';
-import {setWebStatus, webStatus} from './registry.js';
+import {authOf, setWebStatus, upgradeFor, webStatus} from './registry.js';
+import {cookieOf, safeNext, sessionCookie, SIGN_IN_PAGE} from './auth.js';
+import type {Duplex} from 'node:stream';
 import type {WebResponse, WebStatus} from './types.js';
 
 export type ServerControl = {start(): void; stop(): void; status(): WebStatus};
@@ -68,8 +70,27 @@ export function createServerControl(options: ServerOptions): ServerControl {
 		return bytes;
 	};
 
+	const signIn = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+		const auth = authOf();
+		const url = new URL(req.url ?? '/', 'http://local');
+		if (url.pathname === '/login' && req.method === 'GET' && auth) {
+			const session = auth.redeem(url.searchParams.get('code') ?? '');
+			if (session) {
+				log.info('web sign-in');
+				await send(res, {status: 303, body: '', headers: {Location: safeNext(url.searchParams.get('next') ?? undefined), 'Set-Cookie': sessionCookie(session)}}, true);
+			} else {
+				await reject(req, res, {status: 401, type: 'text/html; charset=utf-8', body: SIGN_IN_PAGE.replace('This page needs a sign-in.', 'This sign-in link was used or has expired.')});
+			}
+			return false;
+		}
+		if (auth?.valid(cookieOf(req.headers.cookie))) return true;
+		await reject(req, res, {status: 401, type: 'text/html; charset=utf-8', body: SIGN_IN_PAGE});
+		return false;
+	};
+
 	const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
 		const started = Date.now();
+		if (!(await signIn(req, res))) return;
 		const resolved = resolveRequest({method: req.method ?? '', url: req.url ?? '', headers: req.headers});
 		if (!resolved.ok) {
 			await reject(req, res, resolved.response);
@@ -107,6 +128,19 @@ export function createServerControl(options: ServerOptions): ServerControl {
 		current.maxConnections = 64;
 		current.maxHeadersCount = 64;
 		current.maxRequestsPerSocket = 100;
+		current.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+			const target = upgradeFor((req.url ?? '').split('?')[0] ?? '');
+			if (!target) {
+				socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+				return;
+			}
+			try {
+				target.handle(req, socket, head);
+			} catch (err) {
+				log.warn('web upgrade failed', {module: target.module, err});
+				socket.destroy();
+			}
+		});
 		current.on('error', (err: NodeJS.ErrnoException) => {
 			if (server !== current) return;
 			server = undefined;

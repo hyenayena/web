@@ -33,7 +33,7 @@ test('metadata and policies', () => {
 	assert.equal(cmd.name, 'web');
 	assert.equal(cmd.autostart, true);
 	assert.equal(cmd.agent, 'safe');
-	assert.deepEqual(cmd.subcommands?.map(s => [s.name, s.agent]), [['status', 'safe']]);
+	assert.deepEqual(cmd.subcommands?.map(s => [s.name, s.agent]), [['status', 'safe'], ['link', 'confirm'], ['sign-out', 'deny']]);
 });
 
 test('the first run without arguments (autostart) starts the server silently', async () => {

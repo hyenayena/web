@@ -3,10 +3,12 @@ import http from 'node:http';
 import net from 'node:net';
 import {afterEach, beforeEach, test} from 'node:test';
 import {noopLog} from '../src/log.js';
-import {registerRoute, resetWebForTests, webStatus} from '../src/registry.js';
+import {configureAuth, configureWeb, registerRoute, registerUpgrade, resetWebForTests, webLink, webStatus} from '../src/registry.js';
+import {WebAuth} from '../src/auth.js';
 import {createServerControl, type ServerControl} from '../src/server.js';
 
 let control: ServerControl | undefined;
+let cookie = '';
 const blockers: net.Server[] = [];
 
 async function freePort(): Promise<number> {
@@ -27,7 +29,7 @@ const until = async (cond: () => boolean, ms = 3000): Promise<void> => {
 
 function call(port: number, opts: {method?: string; path: string; body?: string; headers?: Record<string, string>}): Promise<{status: number; body: string; headers: http.IncomingHttpHeaders}> {
 	return new Promise((resolve, reject) => {
-		const req = http.request({host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path, headers: opts.headers, agent: false}, res => {
+		const req = http.request({host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path, headers: {Cookie: cookie, ...opts.headers}, agent: false}, res => {
 			const chunks: Buffer[] = [];
 			res.on('data', c => chunks.push(c));
 			res.on('end', () => resolve({status: res.statusCode!, body: Buffer.concat(chunks).toString(), headers: res.headers}));
@@ -39,6 +41,9 @@ function call(port: number, opts: {method?: string; path: string; body?: string;
 
 beforeEach(() => {
 	resetWebForTests();
+	const auth = new WebAuth(undefined);
+	configureAuth(auth);
+	cookie = `yena_web=${auth.redeem(auth.issueCode())}`;
 	registerRoute({
 		module: 'demo',
 		endpoint: 'echo',
@@ -86,7 +91,7 @@ test('a body over the cap is 413 by content-length and when chunked', async () =
 	const big = 'x'.repeat(500);
 	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: big})).status, 413);
 	const chunked = await new Promise<number>((resolve, reject) => {
-		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/echo', agent: false, headers: {'Transfer-Encoding': 'chunked'}}, res => {
+		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/echo', agent: false, headers: {'Transfer-Encoding': 'chunked', Cookie: cookie}}, res => {
 			res.resume();
 			resolve(res.statusCode!);
 		});
@@ -127,7 +132,7 @@ test('a chunked body over the route cap is 413 and the handler is never called',
 	registerRoute({module: 'demo', endpoint: 'small', methods: ['POST'], maxBodyBytes: 10, handle: () => (called++, {status: 200})});
 	const port = await startOn();
 	const status = await new Promise<number>((resolve, reject) => {
-		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/small', agent: false, headers: {'Transfer-Encoding': 'chunked'}}, res => {
+		const req = http.request({host: '127.0.0.1', port, method: 'POST', path: '/demo/small', agent: false, headers: {'Transfer-Encoding': 'chunked', Cookie: cookie}}, res => {
 			res.resume();
 			resolve(res.statusCode!);
 		});
@@ -158,4 +163,46 @@ test('a refused request never reaches the handler or reads the body', async () =
 	assert.equal((await call(port, {method: 'PUT', path: '/demo/once', body: 'a'})).status, 405);
 	assert.equal((await call(port, {method: 'GET', path: '/demo/once'})).status, 405);
 	assert.equal(called, 0);
+});
+
+test('pages need a session: 401 without it, a one-time link signs in and redirects', async () => {
+	const port = await startOn();
+	await until(() => webStatus().state === 'running');
+	configureWeb({port});
+	const none = await call(port, {path: '/demo/echo', headers: {Cookie: ''}});
+	assert.equal(none.status, 401);
+	assert.match(none.body, /web link/);
+	const link = new URL(webLink('/demo/echo'));
+	const signed = await call(port, {path: `${link.pathname}${link.search}`, headers: {Cookie: ''}});
+	assert.equal(signed.status, 303);
+	assert.equal(signed.headers.location, '/demo/echo');
+	const set = String(signed.headers['set-cookie']);
+	assert.match(set, /HttpOnly; SameSite=Strict/);
+	const ok = await call(port, {path: '/demo/echo?q=1', headers: {Cookie: set.split(';')[0]!}});
+	assert.equal(ok.status, 200);
+	assert.equal((await call(port, {path: `${link.pathname}${link.search}`, headers: {Cookie: ''}})).status, 401, 'a link works once');
+	const evil = new URL(webLink('/x'));
+	evil.searchParams.set('next', '//evil.example/');
+	assert.equal((await call(port, {path: `${evil.pathname}${evil.search}`, headers: {Cookie: ''}})).headers.location, '/', 'no open redirect');
+});
+
+test('an upgrade goes to its registered handler without the page sign-in; others get 404', async () => {
+	let seen = '';
+	registerUpgrade({module: 'doer', path: '/doer', handle: (req, socket) => {
+		seen = req.url ?? '';
+		socket.end('HTTP/1.1 418 Teapot\r\nContent-Length: 0\r\n\r\n');
+	}});
+	assert.throws(() => registerUpgrade({module: 'doer', path: '/other', handle: () => {}}), /Invalid upgrade path/);
+	const port = await startOn();
+	await until(() => webStatus().state === 'running');
+	const raw = (path: string) =>
+		new Promise<string>(resolve => {
+			const s = net.connect(port, '127.0.0.1', () => s.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`));
+			let out = '';
+			s.on('data', d => (out += d.toString()));
+			s.on('close', () => resolve(out));
+		});
+	assert.match(await raw('/doer'), /^HTTP\/1.1 418/);
+	assert.equal(seen, '/doer');
+	assert.match(await raw('/nope'), /^HTTP\/1.1 404/);
 });

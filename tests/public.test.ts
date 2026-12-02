@@ -35,6 +35,6 @@ test('the public entry reaches no server, file or UI module', () => {
 
 test('the public entry exports the registry API only', async () => {
 	const pub = (await import('../src/public.js')) as Record<string, unknown>;
-	assert.deepEqual(Object.keys(pub).sort(), ['DEFAULT_BODY_BYTES', 'MAX_BODY_BYTES', 'registerRoute', 'webBaseUrl', 'webRoutes', 'webStatus']);
-	for (const hidden of ['configureWeb', 'setWebStatus', 'matchRoute', 'resetWebForTests']) assert.equal(hidden in pub, false);
+	assert.deepEqual(Object.keys(pub).sort(), ['DEFAULT_BODY_BYTES', 'MAX_BODY_BYTES', 'registerRoute', 'registerUpgrade', 'webBaseUrl', 'webLink', 'webRoutes', 'webStatus']);
+	for (const hidden of ['configureWeb', 'configureAuth', 'authOf', 'setWebStatus', 'matchRoute', 'resetWebForTests']) assert.equal(hidden in pub, false);
 });

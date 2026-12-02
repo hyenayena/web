@@ -3,8 +3,8 @@ import {test} from 'node:test';
 import {originFor, readWebConfig} from '../src/config.js';
 
 test('unset or empty uses the default port', () => {
-	assert.deepEqual(readWebConfig({}), {port: 8080});
-	assert.deepEqual(readWebConfig({YENA_WEB_PORT: ''}), {port: 8080});
+	assert.deepEqual(readWebConfig({}), {port: 80});
+	assert.deepEqual(readWebConfig({YENA_WEB_PORT: ''}), {port: 80});
 });
 
 test('a valid port is used', () => {

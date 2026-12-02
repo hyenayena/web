@@ -12,7 +12,7 @@ The server starts when the yena app opens (the command runs once at UI start) an
 ## Environment
 | Variable | Meaning |
 |---|---|
-| `YENA_WEB_PORT` | Port of the server, 1 to 65535 (default 8080; port 80 is the doer endpoint's). Set it before `./yena rebuild`: compose publishes the same port on the host's `127.0.0.1`. An invalid value is reported by `web status` and nothing listens. |
+| `YENA_WEB_PORT` | Port of the server, 1 to 65535 (default 80: module pages and WebSocket endpoints such as /doer). Set it before `./yena rebuild`: compose publishes the same port on the host's `127.0.0.1`. An invalid value is reported by `web status` and nothing listens. |
 
 ## Routes API
 A module registers pages through web's public entry `src/public.ts` (through its own adapter `src/deps/web.ts`):
@@ -39,7 +39,7 @@ None.
 `core` (the text kit, for the command's output).
 
 ## Limits and known risks
-- There is no access protection yet (SEC-15): every route answers any request that reaches the port. Compose publishes the port on the host's loopback only, but other programs on your machine can still reach it.
+- Pages need a sign-in: run `web link` and open the printed link once (5 minutes); the browser keeps a session cookie for 30 days; `web sign-out` ends every session. Compose publishes the port on every interface (`YENA_WEB_BIND=127.0.0.1` keeps it local). WebSocket endpoints (`registerUpgrade`) are not behind the sign-in and authenticate themselves.
 - Inside the container the server binds all interfaces (`0.0.0.0`) so the published port works; do not publish it differently in `compose.yaml`.
 - URLs over 2048 characters, encoded slashes or `..` segments, more than 32 query keys, more than 64 connections and slow requests (15 s) are refused.
 - When the port is busy the server retries every 30 s and `web status` says so.

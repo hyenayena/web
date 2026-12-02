@@ -1,7 +1,7 @@
-// 80 belongs to the doer endpoint (AGENT-0), so module pages default to 8080.
-export const DEFAULT_PORT = 8080;
+// One port for module pages (behind a sign-in) and WebSocket endpoints such as /doer.
+export const DEFAULT_PORT = 80;
 export const PORT_ENV = 'YENA_WEB_PORT';
-// Inside the container; compose publishes the port on the host's 127.0.0.1 only.
+// Inside the container; compose decides which host interfaces publish it.
 export const BIND = '0.0.0.0';
 
 export function originFor(port: number): string {

@@ -2,13 +2,15 @@ import type {ModulePlugin} from '../../../src/api.js';
 import {createWebCommand} from './commands.js';
 import {BIND, readWebConfig} from './config.js';
 import {noopLog} from './log.js';
-import {configureWeb, setWebStatus} from './registry.js';
+import {configureAuth, configureWeb, setWebStatus} from './registry.js';
+import {WebAuth} from './auth.js';
 import {createServerControl, type ServerControl} from './server.js';
 
 const plugin: ModulePlugin = host => {
 	const log = (host.log ?? noopLog).child('web');
 	const config = readWebConfig(process.env);
 	configureWeb(config);
+	configureAuth(new WebAuth(host.dataDir));
 	let created: ServerControl | undefined;
 	const control: ServerControl = {
 		start() {

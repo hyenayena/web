@@ -12,7 +12,7 @@ The server starts when the yena app opens (the command runs once at UI start) an
 ## Environment
 | Variable | Meaning |
 |---|---|
-| `YENA_WEB_PORT` | Port of the server, 1 to 65535 (default 80). Set it before `./yena rebuild`: compose publishes the same port on the host's `127.0.0.1`. An invalid value is reported by `web status` and nothing listens. |
+| `YENA_WEB_PORT` | Port of the server, 1 to 65535 (default 8080; port 80 is the agent endpoint's). Set it before `./yena rebuild`: compose publishes the same port on the host's `127.0.0.1`. An invalid value is reported by `web status` and nothing listens. |
 
 ## Routes API
 A module registers pages through web's public entry `src/public.ts` (through its own adapter `src/deps/web.ts`):

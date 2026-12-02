@@ -43,7 +43,7 @@ function printStatus(ctx: CommandContext, status: WebStatus): void {
 		printStyled(ctx, [...blocks, line(span('No module has registered a page.', {tone: 'muted'}))]);
 		return;
 	}
-	const rows = routes.map(r => [r.module, `/${r.module}/${r.endpoint}${r.prefix ? '/…' : ''}`, r.methods.join(', ')]);
+	const rows = routes.map(r => [r.module, `/${r.module}/${r.endpoint}${r.prefix ? '/…' : ''}`, `${r.methods.join(', ')}${r.public ? ' (public)' : ''}`]);
 	printStyled(ctx, [...blocks, line(''), table(rows, {head: ['Module', 'Path', 'Methods']})]);
 }
 

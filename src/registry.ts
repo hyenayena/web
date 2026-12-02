@@ -29,10 +29,12 @@ export function registerRoute(route: WebRoute): () => void {
 		throw new Error(`Invalid route body limit (0 to ${MAX_BODY_BYTES})`);
 	}
 	if (typeof handle !== 'function') throw new Error('Invalid route handler');
+	if (route.public !== undefined && route.public !== true) throw new Error('Invalid route public flag');
+	if (route.public === true && methods.some(m => m !== 'GET')) throw new Error('A public route serves GET only');
 	const key = keyOf(module, endpoint);
 	if (routes.has(key)) throw new Error(`Route /${key} is already registered`);
 	if (routes.size >= MAX_ROUTES) throw new Error(`At most ${MAX_ROUTES} routes can be registered`);
-	const stored: WebRoute = {module, endpoint, methods: [...methods], ...(route.prefix === true && {prefix: true}), ...(maxBodyBytes !== undefined && {maxBodyBytes}), handle};
+	const stored: WebRoute = {module, endpoint, methods: [...methods], ...(route.prefix === true && {prefix: true}), ...(route.public === true && {public: true}), ...(maxBodyBytes !== undefined && {maxBodyBytes}), handle};
 	routes.set(key, stored);
 	return () => {
 		if (routes.get(key) === stored) routes.delete(key);
@@ -70,7 +72,7 @@ export function webLink(path = '/'): string {
 
 export function webRoutes(): WebRouteInfo[] {
 	return [...routes.values()]
-		.map(r => ({module: r.module, endpoint: r.endpoint, methods: [...r.methods], prefix: r.prefix === true}))
+		.map(r => ({module: r.module, endpoint: r.endpoint, methods: [...r.methods], prefix: r.prefix === true, public: r.public === true}))
 		.sort((a, b) => keyOf(a.module, a.endpoint).localeCompare(keyOf(b.module, b.endpoint)));
 }
 

@@ -95,8 +95,9 @@ export function createServerControl(options: ServerOptions): ServerControl {
 
 	const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
 		const started = Date.now();
-		if (!(await signIn(req, res))) return;
 		const resolved = resolveRequest({method: req.method ?? '', url: req.url ?? '', headers: req.headers});
+		const open = resolved.ok && resolved.route.public === true && resolved.request.method === 'GET';
+		if (!open && !(await signIn(req, res))) return;
 		if (!resolved.ok) {
 			await reject(req, res, resolved.response);
 			return;
@@ -113,7 +114,8 @@ export function createServerControl(options: ServerOptions): ServerControl {
 			await reject(req, res, {status: 413, body: 'Payload too large'});
 			return;
 		}
-		const resp = await invokeRoute(route, {...request, body}, log);
+		const remote = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+		const resp = await invokeRoute(route, {...request, body, ...(remote && {remote})}, log);
 		const bytes = await send(res, resp, false);
 		log.debug('web request', {module: route.module, endpoint: route.endpoint, method: request.method, status: resp.status, ms: Date.now() - started, bytes});
 	};

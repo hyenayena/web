@@ -215,3 +215,14 @@ test('a POST from another origin is refused even with the cookie (another local 
 	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: 'x', headers: {Origin: 'http://evil.example'}})).status, 403);
 	assert.equal((await call(port, {path: '/demo/echo', headers: {Origin: 'http://127.0.0.1:3000'}})).status, 200, 'GET has no side effects');
 });
+
+test('a public route is served without the sign-in, GET only; the registry refuses a public POST', async () => {
+	registerRoute({module: 'pub', endpoint: 'file', methods: ['GET'], public: true, handle: () => ({status: 200, body: 'open'})});
+	assert.throws(() => registerRoute({module: 'pub', endpoint: 'post', methods: ['POST'], public: true, handle: () => ({status: 200})}), /GET only/);
+	const port = await startOn();
+	await until(() => webStatus().state === 'running');
+	const r = await call(port, {path: '/pub/file', headers: {Cookie: ''}});
+	assert.equal(r.status, 200);
+	assert.equal(r.body, 'open');
+	assert.equal((await call(port, {path: '/demo/echo', headers: {Cookie: ''}})).status, 401, 'other routes still need it');
+});

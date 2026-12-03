@@ -13,6 +13,7 @@ The server starts when the yena app opens (the command runs once at UI start) an
 | Variable | Meaning |
 |---|---|
 | `YENA_WEB_PORT` | Port of the server, 1 to 65535 (default 80: module pages and WebSocket endpoints such as /doer). Set it before `./yena rebuild`: compose publishes the same port on the host's `127.0.0.1`. An invalid value is reported by `web status` and nothing listens. |
+| `YENA_WEB_PROXY` | `cloudflare` when yena sits behind a Cloudflare Tunnel: on a connection from this machine or a private network (the tunnel, Docker's gateway) the client address comes from `CF-Connecting-IP` (rate limits, `WebRequest.remote`, doer blocks), and with `X-Forwarded-Proto: https` the session cookie gets `Secure`. A direct client from a public address cannot forge either. Unset: the socket's peer, never a header. Another value: `web status` reports it and nothing listens. |
 
 ## Routes API
 A module registers pages through web's public entry `src/public.ts` (through its own adapter `src/deps/web.ts`):

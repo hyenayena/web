@@ -113,7 +113,9 @@ export function cookieOf(header: string | undefined): string | undefined {
 	return undefined;
 }
 
-export const sessionCookie = (session: string): string => `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`;
+/** Secure when the browser came over HTTPS (behind the configured proxy), so the cookie never travels in plain HTTP. */
+export const sessionCookie = (session: string, secure = false): string =>
+	`${COOKIE}=${session}; HttpOnly;${secure ? ' Secure;' : ''} SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`;
 
 /**
  * Only a plain path on this server is a valid place to go after signing in. Browsers drop tabs and newlines from a

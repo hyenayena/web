@@ -5,11 +5,15 @@ import {noopLog} from './log.js';
 import {configureAuth, configureWeb, setWebStatus} from './registry.js';
 import {WebAuth} from './auth.js';
 import {createServerControl, type ServerControl} from './server.js';
+import {configureProxy, readProxy} from './proxy.js';
 
 const plugin: ModulePlugin = host => {
 	const log = (host.log ?? noopLog).child('web');
-	const config = readWebConfig(process.env);
+	const port = readWebConfig(process.env);
+	const proxied = readProxy(process.env);
+	const config = 'error' in proxied ? proxied : port;
 	configureWeb(config);
+	if (!('error' in proxied)) configureProxy(proxied.proxy);
 	configureAuth(new WebAuth(host.dataDir));
 	let created: ServerControl | undefined;
 	const control: ServerControl = {

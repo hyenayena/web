@@ -5,6 +5,7 @@ import {originFor} from './config.js';
 import {authOf, setWebStatus, upgradeFor, webStatus} from './registry.js';
 import {cookieOf, safeNext, sameOrigin, sessionCookie, SIGN_IN_PAGE} from './auth.js';
 import type {Duplex} from 'node:stream';
+import {clientAddress, viaHttps} from './proxy.js';
 import type {WebResponse, WebStatus} from './types.js';
 
 export type ServerControl = {start(): void; stop(): void; status(): WebStatus};
@@ -77,7 +78,7 @@ export function createServerControl(options: ServerOptions): ServerControl {
 			const session = auth.redeem(url.searchParams.get('code') ?? '');
 			if (session) {
 				log.info('web sign-in');
-				await send(res, {status: 303, body: '', headers: {Location: safeNext(url.searchParams.get('next') ?? undefined), 'Set-Cookie': sessionCookie(session)}}, true);
+				await send(res, {status: 303, body: '', headers: {Location: safeNext(url.searchParams.get('next') ?? undefined), 'Set-Cookie': sessionCookie(session, viaHttps(req))}}, true);
 			} else {
 				await reject(req, res, {status: 401, type: 'text/html; charset=utf-8', body: SIGN_IN_PAGE.replace('This page needs a sign-in.', 'This sign-in link was used or has expired.')});
 			}
@@ -114,7 +115,7 @@ export function createServerControl(options: ServerOptions): ServerControl {
 			await reject(req, res, {status: 413, body: 'Payload too large'});
 			return;
 		}
-		const remote = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+		const remote = clientAddress(req);
 		const resp = await invokeRoute(route, {...request, body, ...(remote && {remote})}, log);
 		const bytes = await send(res, resp, false);
 		log.debug('web request', {module: route.module, endpoint: route.endpoint, method: request.method, status: resp.status, ms: Date.now() - started, bytes});

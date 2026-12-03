@@ -1,6 +1,6 @@
 {
 	"name": "web",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"category": "io",
 	"description": "One web server on port 80: module pages behind a sign-in, and module WebSocket endpoints",
 	"runtime": "node",

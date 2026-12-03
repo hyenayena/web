@@ -1,5 +1,5 @@
 import type {WebAuthStore, WebMethod, WebRoute, WebRouteInfo, WebStatus, WebUpgrade} from './types.js';
-import {originFor} from './config.js';
+import {baseUrlOf, type WebConfig} from './config.js';
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const DEFAULT_BODY_BYTES = 64 * 1024;
@@ -13,7 +13,7 @@ const routes = new Map<string, WebRoute>();
 const upgrades = new Map<string, WebUpgrade>();
 let auth: WebAuthStore | undefined;
 let status: WebStatus = {state: 'stopped'};
-let config: {port: number} | {error: string} | undefined;
+let config: WebConfig | {error: string} | undefined;
 
 const keyOf = (module: string, endpoint: string): string => `${module}/${endpoint}`;
 
@@ -83,10 +83,10 @@ export function webStatus(): WebStatus {
 export function webBaseUrl(): string {
 	if (!config) throw new Error('The web module is not loaded');
 	if ('error' in config) throw new Error(config.error);
-	return originFor(config.port);
+	return baseUrlOf(config);
 }
 
-export function configureWeb(next: {port: number} | {error: string}): void {
+export function configureWeb(next: WebConfig | {error: string}): void {
 	config = next;
 }
 

@@ -13,6 +13,8 @@ export type ServerControl = {start(): void; stop(): void; status(): WebStatus};
 export type ServerOptions = {
 	port: number;
 	bind: string;
+	/** The address shown in the status (YENA_WEB_URL), else the loopback origin. */
+	baseUrl?: string;
 	log: Logger;
 	retryMs?: number;
 	createServer?: (listener: (req: IncomingMessage, res: ServerResponse) => void) => Server;
@@ -167,7 +169,7 @@ export function createServerControl(options: ServerOptions): ServerControl {
 		current.once('listening', () => {
 			current.unref();
 			warnedBusy = false;
-			set({state: 'running', port, baseUrl: originFor(port), since: Date.now()});
+			set({state: 'running', port, baseUrl: options.baseUrl ?? originFor(port), since: Date.now()});
 			log.info('web server listening', {port});
 		});
 		try {

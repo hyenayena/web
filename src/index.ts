@@ -1,6 +1,6 @@
 import type {ModulePlugin} from '../../../src/api.js';
 import {createWebCommand} from './commands.js';
-import {BIND, readWebConfig} from './config.js';
+import {baseUrlOf, BIND, readWebConfig} from './config.js';
 import {noopLog} from './log.js';
 import {configureAuth, configureWeb, setWebStatus} from './registry.js';
 import {WebAuth} from './auth.js';
@@ -22,7 +22,7 @@ const plugin: ModulePlugin = host => {
 				setWebStatus({state: 'failed', error: config.error});
 				return;
 			}
-			created ??= createServerControl({port: config.port, bind: BIND, log});
+			created ??= createServerControl({port: config.port, bind: BIND, baseUrl: baseUrlOf(config), log});
 			created.start();
 		},
 		stop() {

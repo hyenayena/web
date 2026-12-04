@@ -56,6 +56,8 @@ export function createWebCommand(deps: WebCommandDeps): Command {
 		usage: 'web <subcommand>',
 		args: [{name: 'subcommand', description: 'status'}],
 		autostart: true,
+		// Runs in the background service when one runs (host Command.service): one per container, shared by every window.
+		service: true,
 		agent: 'safe',
 		subcommands: [
 			{name: 'status', usage: 'web status', description: 'Show the server state, its address, sign-ins and the routes', agent: 'safe'},

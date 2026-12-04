@@ -13,7 +13,7 @@ const plugin: ModulePlugin = host => {
 	const proxied = readProxy(process.env);
 	const config = 'error' in proxied ? proxied : port;
 	configureWeb(config);
-	if (!('error' in proxied)) configureProxy(proxied.proxy);
+	if (!('error' in proxied)) configureProxy(proxied.proxy, proxied.from);
 	configureAuth(new WebAuth(host.dataDir));
 	let created: ServerControl | undefined;
 	const control: ServerControl = {

@@ -15,6 +15,26 @@ test('YENA_WEB_PROXY takes cloudflare or nothing', () => {
 	assert.ok('error' in readProxy({YENA_WEB_PROXY: 'nginx'}));
 });
 
+test('YENA_WEB_PROXY_FROM takes IPs and IPv4 networks, and needs YENA_WEB_PROXY', () => {
+	assert.deepEqual(readProxy({YENA_WEB_PROXY: 'cloudflare', YENA_WEB_PROXY_FROM: '172.30.0.2, 10.0.0.0/8,fd00::1'}), {
+		proxy: 'cloudflare',
+		from: [{ip: '172.30.0.2'}, {net: 0x0a000000, mask: 0xff000000}, {ip: 'fd00::1'}],
+	});
+	for (const bad of ['x', '10.0.0.0/33', '10.0.0.0/8/1', 'fd00::/8', '300.1.1.1']) assert.ok('error' in readProxy({YENA_WEB_PROXY: 'cloudflare', YENA_WEB_PROXY_FROM: bad}), bad);
+	assert.ok('error' in readProxy({YENA_WEB_PROXY_FROM: '10.0.0.1'}));
+});
+
+test('with YENA_WEB_PROXY_FROM only those addresses are the proxy, not every private one', () => {
+	const from = readProxy({YENA_WEB_PROXY: 'cloudflare', YENA_WEB_PROXY_FROM: '172.30.0.0/29,::1'});
+	assert.ok(!('error' in from));
+	configureProxy(from.proxy, from.from);
+	for (const peer of ['172.30.0.2', '::ffff:172.30.0.7', '::1']) assert.equal(clientAddress(req(peer, cf)), '203.0.113.7', peer);
+	for (const peer of ['172.30.0.8', '172.18.0.3', '127.0.0.1', '10.0.0.1']) {
+		assert.equal(clientAddress(req(peer, cf)), peer, `${peer} is a neighbour, not the proxy`);
+		assert.equal(viaHttps(req(peer, cf)), false, peer);
+	}
+});
+
 test('without a proxy the headers are ignored and the socket peer counts', () => {
 	assert.equal(clientAddress(req('::ffff:172.17.0.1', cf)), '172.17.0.1');
 	assert.equal(viaHttps(req('127.0.0.1', cf)), false);

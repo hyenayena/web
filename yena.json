@@ -1,8 +1,8 @@
 {
 	"name": "web",
-	"version": "0.2.6",
+	"version": "0.3.0",
 	"category": "io",
-	"description": "One web server on port 80: module pages behind a sign-in, and module WebSocket endpoints",
+	"description": "Module pages behind a sign-in, on the yenapi host's web server",
 	"runtime": "node",
 	"entry": "src/index.ts",
 	"export": {"deny": []},

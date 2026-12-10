@@ -1,5 +1,5 @@
-import type {WebAuthStore, WebMethod, WebRoute, WebRouteInfo, WebStatus, WebUpgrade} from './types.js';
-import {baseUrlOf, type WebConfig} from './config.js';
+import type {ModuleServer, ServerRequestInfo} from '../../../src/api.js';
+import type {WebAuthStore, WebMethod, WebRoute, WebRouteInfo, WebStatus} from './types.js';
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const DEFAULT_BODY_BYTES = 64 * 1024;
@@ -10,10 +10,8 @@ const SEGMENT_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const METHODS: readonly WebMethod[] = ['GET', 'POST'];
 
 const routes = new Map<string, WebRoute>();
-const upgrades = new Map<string, WebUpgrade>();
 let auth: WebAuthStore | undefined;
-let status: WebStatus = {state: 'stopped'};
-let config: WebConfig | {error: string} | undefined;
+let server: ModuleServer | undefined;
 
 const keyOf = (module: string, endpoint: string): string => `${module}/${endpoint}`;
 
@@ -41,22 +39,6 @@ export function registerRoute(route: WebRoute): () => void {
 	};
 }
 
-/** A WebSocket endpoint at `/<module>` or `/<module>/<segment…>`; it is not behind the page sign-in, so it must authenticate itself. */
-export function registerUpgrade(u: WebUpgrade): () => void {
-	if (typeof u !== 'object' || u === null || typeof u.module !== 'string' || !MODULE_RE.test(u.module)) throw new Error('Invalid upgrade module name');
-	if (typeof u.path !== 'string' || !(u.path === `/${u.module}` || u.path.startsWith(`/${u.module}/`)) || u.path.split('/').slice(1).some(s => !SEGMENT_RE.test(s))) throw new Error('Invalid upgrade path');
-	if (typeof u.handle !== 'function') throw new Error('Invalid upgrade handler');
-	if (upgrades.has(u.path)) throw new Error(`Upgrade ${u.path} is already registered`);
-	const stored: WebUpgrade = {module: u.module, path: u.path, handle: u.handle};
-	upgrades.set(u.path, stored);
-	return () => {
-		if (upgrades.get(u.path) === stored) upgrades.delete(u.path);
-	};
-}
-
-export const upgradeFor = (path: string): WebUpgrade | undefined => upgrades.get(path);
-export const webUpgrades = (): string[] => [...upgrades.keys()].sort();
-
 export function configureAuth(a: WebAuthStore): void {
 	auth = a;
 }
@@ -77,21 +59,21 @@ export function webRoutes(): WebRouteInfo[] {
 }
 
 export function webStatus(): WebStatus {
-	return Object.freeze({...status});
+	return Object.freeze(server ? server.status() : {state: 'stopped'});
 }
 
 export function webBaseUrl(): string {
-	if (!config) throw new Error('The web module is not loaded');
-	if ('error' in config) throw new Error(config.error);
-	return baseUrlOf(config);
+	if (!server) throw new Error('The web module is not loaded');
+	return server.baseUrl();
 }
 
-export function configureWeb(next: WebConfig | {error: string}): void {
-	config = next;
+/** The client's address as the host's server sees it (the proxy's, when configured), else the socket's peer. */
+export function clientAddress(req: ServerRequestInfo): string {
+	return server ? server.clientAddress(req) : (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
 }
 
-export function setWebStatus(next: WebStatus): void {
-	status = {...next};
+export function configureServer(next: ModuleServer | undefined): void {
+	server = next;
 }
 
 export function matchRoute(segments: readonly string[]): {route: WebRoute; rest: string[]} | undefined {
@@ -110,8 +92,6 @@ export function matchRoute(segments: readonly string[]): {route: WebRoute; rest:
 
 export function resetWebForTests(): void {
 	routes.clear();
-	upgrades.clear();
 	auth = undefined;
-	status = {state: 'stopped'};
-	config = undefined;
+	server = undefined;
 }

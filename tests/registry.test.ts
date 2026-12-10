@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {beforeEach, test} from 'node:test';
-import {configureWeb, matchRoute, resetWebForTests, setWebStatus} from '../src/registry.js';
+import {configureServer, matchRoute, resetWebForTests} from '../src/registry.js';
+import {fakeServer} from './fake-server.js';
 import {MAX_BODY_BYTES, registerRoute, webBaseUrl, webRoutes, webStatus} from '../src/public.js';
 
 const handle = () => ({status: 200});
@@ -71,18 +72,25 @@ test('the longest match wins and a prefix route keeps the rest', () => {
 	assert.equal(matchRoute(['exact', 'one', 'more']), undefined);
 });
 
-test('the status is stopped by default and a frozen copy', () => {
+test('the status is stopped by default and a frozen copy of the host server state', () => {
 	assert.deepEqual(webStatus(), {state: 'stopped'});
-	setWebStatus({state: 'running', port: 1234});
+	configureServer(fakeServer({state: 'running', port: 1234}).server);
 	const s = webStatus();
 	assert.equal(Object.isFrozen(s), true);
 	assert.equal(s.port, 1234);
 });
 
-test('webBaseUrl needs a configuration', () => {
+test('webBaseUrl comes from the host server, and needs it', () => {
 	assert.throws(() => webBaseUrl(), /The web module is not loaded/);
-	configureWeb({error: 'Invalid YENA_WEB_PORT (x)'});
-	assert.throws(() => webBaseUrl(), /Invalid YENA_WEB_PORT/);
-	configureWeb({port: 7301});
+	configureServer(fakeServer(undefined, 'http://127.0.0.1:7301').server);
 	assert.equal(webBaseUrl(), 'http://127.0.0.1:7301');
+});
+
+test('clientAddress asks the host server, else takes the socket peer', async () => {
+	const {clientAddress} = await import('../src/public.js');
+	const req = {headers: {}, socket: {remoteAddress: '::ffff:10.0.0.2'}};
+	assert.equal(clientAddress(req), '10.0.0.2');
+	const {server} = fakeServer();
+	configureServer({...server, clientAddress: () => '203.0.113.7'});
+	assert.equal(clientAddress(req), '203.0.113.7');
 });

@@ -1,3 +1,2 @@
-export {registerRoute, registerUpgrade, webRoutes, webStatus, webBaseUrl, webLink, MAX_BODY_BYTES, DEFAULT_BODY_BYTES} from './registry.js';
-export {clientAddress} from './proxy.js';
-export type {WebMethod, WebRequest, WebResponse, WebRoute, WebRouteInfo, WebState, WebStatus, WebUpgrade, WebUpgradeRequest} from './types.js';
+export {registerRoute, webRoutes, webStatus, webBaseUrl, webLink, clientAddress, MAX_BODY_BYTES, DEFAULT_BODY_BYTES} from './registry.js';
+export type {WebMethod, WebRequest, WebResponse, WebRoute, WebRouteInfo, WebState, WebStatus} from './types.js';

@@ -14,7 +14,8 @@ function graph(entry: string): Map<string, string> {
 	while (queue.length > 0) {
 		const file = queue.pop()!;
 		if (seen.has(file)) continue;
-		const text = readFileSync(file, 'utf8');
+		// Type-only imports are erased before run time (the host contract's server types name node:http).
+		const text = readFileSync(file, 'utf8').replace(/^(?:import|export) type [^;]*;/gm, '');
 		seen.set(file, text);
 		for (const m of text.matchAll(SPEC)) {
 			if (m[1]!.startsWith('.')) queue.push(path.resolve(path.dirname(file), m[1]!.replace(/\.js$/, '.ts')));
@@ -30,11 +31,11 @@ test('the public entry reaches no server, file or UI module', () => {
 		for (const m of text.matchAll(SPEC)) if (BANNED.test(m[1]!)) offenders.push(`${path.relative(SRC, file)}: ${m[1]}`);
 	}
 	assert.deepEqual(offenders, []);
-	assert.equal([...files.keys()].some(f => /server|dispatch|commands/.test(path.basename(f))), false);
+	assert.equal([...files.keys()].some(f => /pages|dispatch|commands/.test(path.basename(f))), false);
 });
 
 test('the public entry exports the registry API only', async () => {
 	const pub = (await import('../src/public.js')) as Record<string, unknown>;
-	assert.deepEqual(Object.keys(pub).sort(), ['DEFAULT_BODY_BYTES', 'MAX_BODY_BYTES', 'clientAddress', 'registerRoute', 'registerUpgrade', 'webBaseUrl', 'webLink', 'webRoutes', 'webStatus']);
-	for (const hidden of ['configureWeb', 'configureAuth', 'authOf', 'setWebStatus', 'matchRoute', 'resetWebForTests', 'configureProxy']) assert.equal(hidden in pub, false);
+	assert.deepEqual(Object.keys(pub).sort(), ['DEFAULT_BODY_BYTES', 'MAX_BODY_BYTES', 'clientAddress', 'registerRoute', 'webBaseUrl', 'webLink', 'webRoutes', 'webStatus']);
+	for (const hidden of ['configureServer', 'configureAuth', 'authOf', 'matchRoute', 'resetWebForTests', 'registerUpgrade']) assert.equal(hidden in pub, false);
 });

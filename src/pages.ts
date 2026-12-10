@@ -1,28 +1,16 @@
-import {createServer as nodeCreateServer, type IncomingMessage, type Server, type ServerResponse} from 'node:http';
+import type {IncomingMessage, ServerResponse} from 'node:http';
 import type {Logger} from '../../../src/api.js';
 import {encodeBody, finalHeaders, invokeRoute, resolveRequest} from './dispatch.js';
-import {originFor} from './config.js';
-import {authOf, setWebStatus, upgradeFor, webStatus} from './registry.js';
+import {authOf} from './registry.js';
 import {cookieOf, safeNext, sameOrigin, sessionCookie, SIGN_IN_PAGE} from './auth.js';
-import type {Duplex} from 'node:stream';
-import {clientAddress, viaHttps} from './proxy.js';
-import type {WebResponse, WebStatus} from './types.js';
+import type {WebResponse} from './types.js';
 
-export type ServerControl = {start(): void; stop(): void; status(): WebStatus};
-
-export type ServerOptions = {
-	port: number;
-	bind: string;
-	/** The address shown in the status (YENA_WEB_URL), else the loopback origin. */
-	baseUrl?: string;
+export type PageDeps = {
 	log: Logger;
-	retryMs?: number;
-	createServer?: (listener: (req: IncomingMessage, res: ServerResponse) => void) => Server;
+	/** The proxy-aware client address and HTTPS check of the host server. */
+	clientAddress(req: IncomingMessage): string;
+	viaHttps(req: IncomingMessage): boolean;
 };
-
-const RETRY_MS = 30_000;
-
-const errorCode = (err: unknown): string => (err instanceof Error && typeof (err as NodeJS.ErrnoException).code === 'string' ? (err as NodeJS.ErrnoException).code! : err instanceof Error ? err.constructor.name : 'unknown');
 
 function send(res: ServerResponse, resp: WebResponse, close: boolean): Promise<number> {
 	const body = encodeBody(resp);
@@ -59,13 +47,9 @@ function readBody(req: IncomingMessage, max: number): Promise<Uint8Array | 'too-
 	});
 }
 
-export function createServerControl(options: ServerOptions): ServerControl {
-	const {port, bind, log} = options;
-	const retryMs = options.retryMs ?? RETRY_MS;
-	const make = options.createServer ?? (listener => nodeCreateServer({requestTimeout: 15_000, headersTimeout: 10_000, keepAliveTimeout: 5_000}, listener));
-	let server: Server | undefined;
-	let timer: NodeJS.Timeout | undefined;
-	let warnedBusy = false;
+/** Serves the module pages on the host's web server: the sign-in, then the routes. */
+export function createPageHandler(deps: PageDeps): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+	const {log, clientAddress, viaHttps} = deps;
 
 	const reject = async (req: IncomingMessage, res: ServerResponse, resp: WebResponse): Promise<number> => {
 		const bytes = await send(res, resp, true);
@@ -123,82 +107,5 @@ export function createServerControl(options: ServerOptions): ServerControl {
 		log.debug('web request', {module: route.module, endpoint: route.endpoint, method: request.method, status: resp.status, ms: Date.now() - started, bytes});
 	};
 
-	const set = (status: WebStatus): void => setWebStatus(status);
-
-	const attempt = (): void => {
-		timer = undefined;
-		const current = make((req, res) => {
-			handle(req, res).catch(err => {
-				log.warn('web request failed', {err});
-				if (!res.headersSent) res.writeHead(500).end();
-				else res.destroy();
-			});
-		});
-		server = current;
-		current.maxConnections = 64;
-		current.maxHeadersCount = 64;
-		current.maxRequestsPerSocket = 100;
-		current.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-			const target = upgradeFor((req.url ?? '').split('?')[0] ?? '');
-			if (!target) {
-				socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-				return;
-			}
-			try {
-				target.handle(req, socket, head);
-			} catch (err) {
-				log.warn('web upgrade failed', {module: target.module, err});
-				socket.destroy();
-			}
-		});
-		current.on('error', (err: NodeJS.ErrnoException) => {
-			if (server !== current) return;
-			server = undefined;
-			current.close();
-			if (err.code === 'EADDRINUSE') {
-				if (!warnedBusy) log.warn('web port busy', {port});
-				warnedBusy = true;
-				set({state: 'busy', port, since: Date.now()});
-				timer = setTimeout(attempt, retryMs);
-				timer.unref();
-				return;
-			}
-			log.warn('web server failed', {code: errorCode(err)});
-			set({state: 'failed', port, error: errorCode(err), since: Date.now()});
-		});
-		current.once('listening', () => {
-			current.unref();
-			warnedBusy = false;
-			set({state: 'running', port, baseUrl: options.baseUrl ?? originFor(port), since: Date.now()});
-			log.info('web server listening', {port});
-		});
-		try {
-			current.listen({port, host: bind});
-		} catch (err) {
-			server = undefined;
-			log.warn('web server failed', {code: errorCode(err)});
-			set({state: 'failed', port, error: errorCode(err), since: Date.now()});
-		}
-	};
-
-	return {
-		start() {
-			const state = webStatus().state;
-			if (server || timer || state === 'starting' || state === 'running' || state === 'busy') return;
-			set({state: 'starting', port, since: Date.now()});
-			attempt();
-		},
-		stop() {
-			if (timer) clearTimeout(timer);
-			timer = undefined;
-			const current = server;
-			server = undefined;
-			if (current) {
-				current.closeAllConnections();
-				current.close();
-			}
-			set({state: 'stopped'});
-		},
-		status: webStatus,
-	};
+	return handle;
 }

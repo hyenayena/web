@@ -3,29 +3,13 @@ import http from 'node:http';
 import net from 'node:net';
 import {afterEach, beforeEach, test} from 'node:test';
 import {noopLog} from '../src/log.js';
-import {configureAuth, configureWeb, registerRoute, registerUpgrade, resetWebForTests, webLink, webStatus} from '../src/registry.js';
+import {configureAuth, configureServer, registerRoute, resetWebForTests, webLink} from '../src/registry.js';
 import {WebAuth} from '../src/auth.js';
-import {createServerControl, type ServerControl} from '../src/server.js';
+import {createPageHandler} from '../src/pages.js';
+import {fakeServer} from './fake-server.js';
 
-let control: ServerControl | undefined;
+let server: http.Server | undefined;
 let cookie = '';
-const blockers: net.Server[] = [];
-
-async function freePort(): Promise<number> {
-	const s = net.createServer();
-	await new Promise<void>(r => s.listen(0, '127.0.0.1', r));
-	const port = (s.address() as net.AddressInfo).port;
-	await new Promise<void>(r => s.close(() => r()));
-	return port;
-}
-
-const until = async (cond: () => boolean, ms = 3000): Promise<void> => {
-	const end = Date.now() + ms;
-	while (!cond()) {
-		if (Date.now() > end) throw new Error('timeout');
-		await new Promise(r => setTimeout(r, 10));
-	}
-};
 
 function call(port: number, opts: {method?: string; path: string; body?: string; headers?: Record<string, string>}): Promise<{status: number; body: string; headers: http.IncomingHttpHeaders}> {
 	return new Promise((resolve, reject) => {
@@ -54,22 +38,24 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-	control?.stop();
-	control = undefined;
-	for (const b of blockers.splice(0)) await new Promise<void>(r => b.close(() => r()));
+	server?.closeAllConnections();
+	await new Promise<void>(r => (server ? server.close(() => r()) : r()));
+	server = undefined;
 });
 
-const startOn = async (retryMs?: number): Promise<number> => {
-	const port = await freePort();
-	control = createServerControl({port, bind: '127.0.0.1', log: noopLog, ...(retryMs !== undefined && {retryMs})});
-	control.start();
-	await until(() => webStatus().state === 'running');
+/** The page handler on a plain server, as the host's server would run it. */
+const startOn = async (): Promise<number> => {
+	const handle = createPageHandler({log: noopLog, clientAddress: req => req.socket.remoteAddress ?? '', viaHttps: () => false});
+	server = http.createServer((req, res) => void handle(req, res));
+	await new Promise<void>(r => server!.listen(0, '127.0.0.1', r));
+	const port = (server.address() as net.AddressInfo).port;
+	configureServer(fakeServer({state: 'running', port}, `http://127.0.0.1:${port}`).server);
 	return port;
 };
 
 test('a GET reaches the route with security headers', async () => {
 	const port = await startOn();
-	assert.equal(webStatus().baseUrl, `http://127.0.0.1:${port}`);
+	assert.equal(webLink('/').startsWith(`http://127.0.0.1:${port}/login?code=`), true);
 	const r = await call(port, {path: '/demo/echo?q=hi'});
 	assert.equal(r.status, 200);
 	assert.equal(r.body, 'GET::hi');
@@ -100,31 +86,6 @@ test('a body over the cap is 413 by content-length and when chunked', async () =
 		req.end();
 	});
 	assert.equal(chunked, 413);
-});
-
-test('a busy port is reported and the server takes it when released', async () => {
-	const port = await freePort();
-	const blocker = net.createServer();
-	await new Promise<void>(r => blocker.listen(port, '127.0.0.1', r));
-	blockers.push(blocker);
-	control = createServerControl({port, bind: '127.0.0.1', log: noopLog, retryMs: 50});
-	control.start();
-	control.start();
-	await until(() => webStatus().state === 'busy');
-	await new Promise<void>(r => blocker.close(() => r()));
-	await until(() => webStatus().state === 'running');
-	assert.equal((await call(port, {path: '/demo/echo'})).status, 200);
-});
-
-test('stop closes the server and start never throws', async () => {
-	const port = await startOn();
-	control!.stop();
-	assert.equal(webStatus().state, 'stopped');
-	await assert.rejects(call(port, {path: '/demo/echo'}));
-	const bad = createServerControl({port: -5, bind: '127.0.0.1', log: noopLog});
-	assert.doesNotThrow(() => bad.start());
-	await until(() => webStatus().state === 'failed');
-	bad.stop();
 });
 
 test('a chunked body over the route cap is 413 and the handler is never called', async () => {
@@ -167,8 +128,6 @@ test('a refused request never reaches the handler or reads the body', async () =
 
 test('pages need a session: 401 without it, a one-time link signs in and redirects', async () => {
 	const port = await startOn();
-	await until(() => webStatus().state === 'running');
-	configureWeb({port});
 	const none = await call(port, {path: '/demo/echo', headers: {Cookie: ''}});
 	assert.equal(none.status, 401);
 	assert.match(none.body, /web link/);
@@ -186,30 +145,8 @@ test('pages need a session: 401 without it, a one-time link signs in and redirec
 	assert.equal((await call(port, {path: `${evil.pathname}${evil.search}`, headers: {Cookie: ''}})).headers.location, '/', 'no open redirect');
 });
 
-test('an upgrade goes to its registered handler without the page sign-in; others get 404', async () => {
-	let seen = '';
-	registerUpgrade({module: 'doer', path: '/doer', handle: (req, socket) => {
-		seen = req.url ?? '';
-		socket.end('HTTP/1.1 418 Teapot\r\nContent-Length: 0\r\n\r\n');
-	}});
-	assert.throws(() => registerUpgrade({module: 'doer', path: '/other', handle: () => {}}), /Invalid upgrade path/);
-	const port = await startOn();
-	await until(() => webStatus().state === 'running');
-	const raw = (path: string) =>
-		new Promise<string>(resolve => {
-			const s = net.connect(port, '127.0.0.1', () => s.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`));
-			let out = '';
-			s.on('data', d => (out += d.toString()));
-			s.on('close', () => resolve(out));
-		});
-	assert.match(await raw('/doer'), /^HTTP\/1.1 418/);
-	assert.equal(seen, '/doer');
-	assert.match(await raw('/nope'), /^HTTP\/1.1 404/);
-});
-
 test('a POST from another origin is refused even with the cookie (another local port is the same site)', async () => {
 	const port = await startOn();
-	await until(() => webStatus().state === 'running');
 	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: 'x'})).status, 200);
 	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: 'x', headers: {Origin: 'http://127.0.0.1:3000'}})).status, 403);
 	assert.equal((await call(port, {method: 'POST', path: '/demo/echo', body: 'x', headers: {Origin: 'http://evil.example'}})).status, 403);
@@ -220,7 +157,6 @@ test('a public route is served without the sign-in, GET only; the registry refus
 	registerRoute({module: 'pub', endpoint: 'file', methods: ['GET'], public: true, handle: () => ({status: 200, body: 'open'})});
 	assert.throws(() => registerRoute({module: 'pub', endpoint: 'post', methods: ['POST'], public: true, handle: () => ({status: 200})}), /GET only/);
 	const port = await startOn();
-	await until(() => webStatus().state === 'running');
 	const r = await call(port, {path: '/pub/file', headers: {Cookie: ''}});
 	assert.equal(r.status, 200);
 	assert.equal(r.body, 'open');

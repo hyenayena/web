@@ -1,13 +1,12 @@
 import type {Command, CommandContext, Logger} from '../../../src/api.js';
 import {commandError, line, printStyled, span, table} from './deps/core.js';
-import {authOf, webLink, webRoutes, webUpgrades} from './registry.js';
-import type {ServerControl} from './server.js';
+import {authOf, webLink, webRoutes, webStatus} from './registry.js';
 import type {WebStatus} from './types.js';
 
 const RETRY_SECONDS = 30;
-const NOT_RUNNING = 'not running in this process; it runs while the yena app is open';
+const NOT_RUNNING = 'not running in this process; it runs in the yenapi service';
 
-export type WebCommandDeps = {control: ServerControl; log: Logger};
+export type WebCommandDeps = {log: Logger};
 
 function serverText(status: WebStatus, headless: boolean): string {
 	if (headless) return NOT_RUNNING;
@@ -17,7 +16,7 @@ function serverText(status: WebStatus, headless: boolean): string {
 		case 'starting':
 			return 'starting';
 		case 'busy':
-			return `port ${status.port} is busy (another program or yena uses it); retrying every ${RETRY_SECONDS} s`;
+			return `port ${status.port} is busy (another program uses it); retrying every ${RETRY_SECONDS} s`;
 		case 'failed':
 			return `failed: ${status.error ?? 'unknown error'}`;
 		default:
@@ -36,8 +35,6 @@ function printStatus(ctx: CommandContext, status: WebStatus): void {
 	];
 	const sessions = authOf()?.count() ?? 0;
 	blocks.push(line(span('Sign-in  ', {tone: 'muted'}), `${sessions} browser session${sessions === 1 ? '' : 's'} (web link signs one in, web sign-out ends all)`));
-	const ws = webUpgrades();
-	if (ws.length > 0) blocks.push(line(span('Sockets  ', {tone: 'muted'}), `${ws.join(', ')} (their own authentication)`));
 	const routes = webRoutes();
 	if (routes.length === 0) {
 		printStyled(ctx, [...blocks, line(span('No module has registered a page.', {tone: 'muted'}))]);
@@ -48,14 +45,11 @@ function printStatus(ctx: CommandContext, status: WebStatus): void {
 }
 
 export function createWebCommand(deps: WebCommandDeps): Command {
-	let exitHooked = false;
-	let autostarted = false;
 	return {
 		name: 'web',
-		description: 'The local web server that serves module pages',
+		description: 'Module pages on the yenapi web server, behind a sign-in',
 		usage: 'web <subcommand>',
 		args: [{name: 'subcommand', description: 'status'}],
-		autostart: true,
 		// Runs in the background service when one runs (host Command.service): one per container, shared by every window.
 		service: true,
 		agent: 'safe',
@@ -71,24 +65,12 @@ export function createWebCommand(deps: WebCommandDeps): Command {
 			{name: 'sign-out', usage: 'web sign-out', description: 'End every browser session (only you can run it)', agent: 'deny'},
 		],
 		async run(args, ctx) {
-			if (ctx.headless !== true) {
-				deps.control.start();
-				if (!exitHooked) {
-					exitHooked = true;
-					process.once('exit', deps.control.stop);
-				}
-			}
 			const [sub, ...rest] = args;
 			if (sub === undefined) {
-				if (!autostarted) {
-					autostarted = true;
-					return;
-				}
 				if (ctx.showHelp) ctx.showHelp();
 				else ctx.print('web <subcommand>');
 				return;
 			}
-			autostarted = true;
 			if (sub === 'link') {
 				if (rest.length > 1) throw commandError('usage', 'Usage: web link [path]');
 				const p = rest[0] ?? '/';
@@ -106,7 +88,7 @@ export function createWebCommand(deps: WebCommandDeps): Command {
 			}
 			if (sub !== 'status') throw commandError('usage', `Unknown subcommand: ${sub.slice(0, 64)}. See "web help"`);
 			if (rest.length > 0) throw commandError('usage', 'Usage: web status');
-			printStatus(ctx, deps.control.status());
+			printStatus(ctx, webStatus());
 		},
 	};
 }

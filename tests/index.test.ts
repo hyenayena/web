@@ -2,24 +2,21 @@ import assert from 'node:assert/strict';
 import {beforeEach, test} from 'node:test';
 import plugin from '../src/index.js';
 import {resetWebForTests, webBaseUrl, webStatus} from '../src/registry.js';
+import {fakeServer} from './fake-server.js';
 
-const host = (log?: never) => ({dataDir: '/nonexistent', events: {emit() {}, on: () => () => {}}, log}) as never;
+const host = (extra: Record<string, unknown> = {}) => ({dataDir: '/nonexistent', events: {emit() {}, on: () => () => {}}, ...extra}) as never;
 
 beforeEach(() => resetWebForTests());
 
-test('registers the web command and listens on nothing at load', async () => {
-	const commands = await plugin(host());
+test('registers the web command, serves the requests and takes the state from the host server', async () => {
+	const {server, state} = fakeServer({state: 'running', port: 8080}, 'https://api.example.com');
+	const commands = await plugin(host({server}));
 	assert.deepEqual(commands.map(c => c.name), ['web']);
-	assert.equal(webStatus().state, 'stopped');
-	assert.match(webBaseUrl(), /^http:\/\/127\.0\.0\.1(:\d+)?$/);
+	assert.equal(typeof state.handler, 'function');
+	assert.equal(webStatus().state, 'running');
+	assert.equal(webBaseUrl(), 'https://api.example.com');
 });
 
-test('works without a host logger', async () => {
-	await assert.doesNotReject(async () => plugin(host(undefined)));
-});
-
-test('a headless status never starts a listener', async () => {
-	const [cmd] = await plugin(host());
-	await cmd!.run(['status'], {print() {}, printStyled() {}, headless: true} as never);
-	assert.equal(webStatus().state, 'stopped');
+test('a host without its own server is refused with the reason', async () => {
+	await assert.rejects(async () => plugin(host()), /web 0\.3 needs a host with its own web server \(yenapi\)/);
 });

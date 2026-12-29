@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {beforeEach, test} from 'node:test';
 import {finalHeaders, invokeRoute, resolveRequest, FIXED_HEADERS} from '../src/dispatch.js';
-import {noopLog} from '../src/log.js';
+import {noopLog} from '../src/deps/host.js';
 import {registerRoute, resetWebForTests} from '../src/registry.js';
 import type {WebRoute} from '../src/types.js';
 

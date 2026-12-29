@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import {afterEach, beforeEach, test} from 'node:test';
-import {noopLog} from '../src/log.js';
+import {noopLog} from '../src/deps/host.js';
 import {configureAuth, configureServer, registerRoute, resetWebForTests, webLink} from '../src/registry.js';
 import {WebAuth} from '../src/auth.js';
 import {createPageHandler} from '../src/pages.js';

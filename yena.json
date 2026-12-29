@@ -1,10 +1,12 @@
 {
 	"name": "web",
-	"version": "0.3.0",
+	"version": "0.3.2",
 	"category": "io",
 	"description": "Module pages behind a sign-in, on the yenapi host's web server",
+	"skills": ["skills/web/SKILL.md"],
 	"runtime": "node",
 	"entry": "src/index.ts",
+	"host": "^0.11.7",
 	"export": {"deny": []},
 	"dependencies": {
 		"core": {

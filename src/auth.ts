@@ -1,6 +1,8 @@
 import {createHash, randomBytes} from 'node:crypto';
-import {lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
+import {lstatSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import type {Logger} from '../../../src/api.js';
+import {noopLog, writeFileAtomicSync} from './deps/host.js';
 
 export const COOKIE = 'yena_web';
 export const CODE_MS = 5 * 60_000;
@@ -21,8 +23,10 @@ export class WebAuth {
 	#sessions = new Map<string, number>();
 	readonly #file: string | undefined;
 	readonly #now: () => number;
+	readonly #log: Logger;
 
-	constructor(dataDir: string | undefined, now: () => number = Date.now) {
+	constructor(dataDir: string | undefined, now: () => number = Date.now, log: Logger = noopLog) {
+		this.#log = log;
 		this.#file = dataDir === undefined ? undefined : path.join(dataDir, FILE);
 		this.#now = now;
 		this.#load();
@@ -37,19 +41,16 @@ export class WebAuth {
 			if (raw.v !== 1 || typeof raw.sessions !== 'object' || raw.sessions === null) return;
 			for (const [h, exp] of Object.entries(raw.sessions)) if (/^[0-9a-f]{64}$/.test(h) && typeof exp === 'number' && exp > this.#now()) this.#sessions.set(h, exp);
 		} catch {
-			// No file yet, or a damaged one: nobody is signed in.
+			// quiet: no file yet, or a damaged one: nobody is signed in.
 		}
 	}
 
 	#save(): void {
 		if (!this.#file) return;
 		try {
-			mkdirSync(path.dirname(this.#file), {recursive: true, mode: 0o700});
-			const tmp = `${this.#file}.${randomBytes(6).toString('hex')}.tmp`;
-			writeFileSync(tmp, JSON.stringify({v: 1, sessions: Object.fromEntries(this.#sessions)}), {mode: 0o600, flag: 'wx'});
-			renameSync(tmp, this.#file);
-		} catch {
-			// Sessions stay valid in memory; they are lost on the next restart.
+			writeFileAtomicSync(this.#file, JSON.stringify({v: 1, sessions: Object.fromEntries(this.#sessions)}));
+		} catch (err) {
+			this.#log.warn('web sessions not saved; they are lost on the next restart', {err});
 		}
 	}
 

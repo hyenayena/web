@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {beforeEach, test} from 'node:test';
 import {createWebCommand} from '../src/commands.js';
-import {noopLog} from '../src/log.js';
+import {noopLog} from '../src/deps/host.js';
 import {configureServer, registerRoute, resetWebForTests} from '../src/registry.js';
 import type {ServerStatus} from '../../../src/api.js';
 import {fakeServer} from './fake-server.js';
